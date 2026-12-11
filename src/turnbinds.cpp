@@ -1,4 +1,5 @@
 #include <array>
+#include <string_view>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -701,6 +702,8 @@ struct App
     inline static std::optional<VersionInfo> version_info;
     inline static std::optional<Console> console;
 
+    inline static bool dry_run = false;
+
     static void run()
     {
         auto instance = GetModuleHandle(nullptr);
@@ -712,7 +715,7 @@ struct App
             SetEnvironmentVariableW(L"__TURNBINDS_CONHOST", L"1")) {
 
             wchar_t command_line[MAX_PATH + 1 + std::size(image_path)];
-            std::swprintf(command_line, std::size(command_line), L"conhost.exe \"%ls\"", image_path);
+            std::swprintf(command_line, std::size(command_line), L"conhost.exe \"%ls\"%ls", image_path, dry_run ? L" --dry-run" : L"");
 
             STARTUPINFOW startup_info = {};
             startup_info.cb = sizeof(STARTUPINFOW);
@@ -780,6 +783,7 @@ struct App
 
         LegacyFocus legacy_focus;
         bool active = false;
+        ULONGLONG next_console_check = 0;
         std::array<bool, std::to_underlying(Bind::COUNT)> binds_down{};
         MouseMoveState mouse_move_state{};
 
@@ -794,8 +798,13 @@ struct App
                 goto peek;
             }
 
-            if (!console->run()) {
-                break;
+            // Console input is independent of mouse polling during gameplay.
+            auto now = GetTickCount64();
+            if (!active || now >= next_console_check) {
+                if (!console->run()) {
+                    break;
+                }
+                next_console_check = now + 32;
             }
 
             auto prev_active = active;
@@ -834,7 +843,7 @@ struct App
                 g_state.cycle_vars[std::to_underlying(CycleVar::ANGLESPEEDKEY)][g_state.current % g_state.cycle_vars[std::to_underlying(CycleVar::ANGLESPEEDKEY)].size()],
                 g_state.cycle_vars[std::to_underlying(CycleVar::SENSITIVITY)][g_state.current % g_state.cycle_vars[std::to_underlying(CycleVar::SENSITIVITY)].size()],
                 g_state.cycle_vars[std::to_underlying(CycleVar::YAW)][g_state.current % g_state.cycle_vars[std::to_underlying(CycleVar::YAW)].size()]);
-            if (amount != 0) {
+            if (amount != 0 && !dry_run) {
                 win32::move_mouse_by(amount, 0);
             }
 
@@ -861,7 +870,7 @@ struct App
     static void reset_console_window_title()
     {
         wchar_t buffer[128];
-        std::swprintf(buffer, std::size(buffer), L"%ls%ls", version_info->title, (!g_state.valid ? L" (error)" : (g_state.switches[std::to_underlying(Switch::ENABLED)] ? L"" : L" (disabled)")));
+        std::swprintf(buffer, std::size(buffer), L"%ls%ls%ls", version_info->title, (!g_state.valid ? L" (error)" : (g_state.switches[std::to_underlying(Switch::ENABLED)] ? L"" : L" (disabled)")), dry_run ? L" [dry run]" : L"");
         SetConsoleTitleW(buffer);
     }
 };
@@ -1048,6 +1057,7 @@ void State::parse_cycle_vars()
 
 int main(int argc, char *argv[])
 {
+    App::dry_run = argc == 2 && std::string_view(argv[1]) == "--dry-run";
     App::run();
     return 0;
 }

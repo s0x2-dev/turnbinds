@@ -339,8 +339,13 @@ private:
 
         ICONINFOEXW icon_info = {};
         icon_info.cbSize = sizeof(ICONINFOEXW);
-        GetIconInfoExW(info.hCursor, &icon_info);
-        return icon_info.hbmColor != nullptr || *icon_info.szModName != L'\0';
+        if (!GetIconInfoExW(info.hCursor, &icon_info)) {
+            return false;
+        }
+        bool visible = icon_info.hbmColor != nullptr || *icon_info.szModName != L'\0';
+        if (icon_info.hbmColor) DeleteObject(icon_info.hbmColor);
+        if (icon_info.hbmMask) DeleteObject(icon_info.hbmMask);
+        return visible;
     }
 
     static inline bool visible_;

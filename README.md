@@ -75,6 +75,8 @@ Navigate down until the selector is hidden and press **Return** to enter develop
 
 While enabled but not turning, the loop waits at least 4 ms between key polls to reduce CPU use. This can delay detection of the first press; during a turn, the minimum requested wait is one *rate* interval, capped at 4 ms. A larger configured *sleep* takes precedence. If frame times worsen only while holding a turn key, try *rate* 500 and *sleep* 10000 (1 ms) and compare smoothness.
 
+For an FPS comparison, close the running instance and start `turnbinds.exe --dry-run`. The `[dry run]` window runs the same polling and turn calculations with mouse output suppressed. Compare against ordinary startup using the same settings, key holds, mouse movement and scene.
+
 ## Anti-cheat software
 
 The program does not patch or inject anything into the game.
