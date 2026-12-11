@@ -144,8 +144,6 @@ inline bool get_vk_string(int vk, wchar_t *result, size_t count)
     return GetKeyNameTextW(scan_code << 16, result, count);
 }
 
-namespace {
-
 struct ConsoleBase
 {
     HANDLE handle;
@@ -164,8 +162,6 @@ struct ConsoleBase
         SetConsoleMode(handle, mode);
     }
 };
-
-}
 
 struct ConsoleInput :
     ConsoleBase
@@ -187,8 +183,8 @@ struct ConsoleInput :
     void write_text(const wchar_t *s)
     {
         auto count = std::wcslen(s);
-        INPUT_RECORD records[count];
-        for (int i = 0; i < count; ++i) {
+        std::vector<INPUT_RECORD> records(count);
+        for (size_t i = 0; i < count; ++i) {
             records[i].EventType = KEY_EVENT;
             records[i].Event.KeyEvent.bKeyDown = true;
             records[i].Event.KeyEvent.wRepeatCount = 1;
@@ -199,7 +195,7 @@ struct ConsoleInput :
         }
 
         DWORD written;
-        WriteConsoleInput(handle, records, count, &written);
+        WriteConsoleInputW(handle, records.data(), count, &written);
     }
 
     void read_text(wchar_t *buffer, size_t count)

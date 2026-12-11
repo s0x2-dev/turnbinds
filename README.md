@@ -16,9 +16,9 @@ These convars, which control the turning speed for the `+left/+right` commands, 
 
 ## Usage
 
-[Download](https://github.com/t5mat/turnbinds/releases/latest/download/turnbinds.exe) and run `turnbinds.exe`.
+[Download the Windows x64 release](https://github.com/s0x2-dev/turnbinds/releases/latest), extract the ZIP, and run `turnbinds.exe`.
 
-Settings are stored in `<exe-name>.ini`.
+Settings are stored in `<exe-name>.ini`. By default, turn keys are active only when CS:GO Legacy (`csgo.exe`) has focus and the cursor is hidden. For other Source games, set `legacy_only=0` in the existing settings section while the program is closed.
 
 ### Basic controls
 
@@ -72,6 +72,8 @@ Navigate down until the selector is hidden and press **Return** to enter develop
 
 - *rate* (default 1000) - maximum number of simulated mouse inputs per second, lower values decrease CPU usage in favor of turn smoothness
 - *sleep* (default 3500) - main loop sleep duration (measured in 100ns units, 3500 = 0.35ms), higher values decrease input polling rate and overall CPU usage
+
+While enabled but not turning, the loop waits at least 4 ms between key polls to reduce CPU use. This can delay detection of the first press; during a turn, the minimum requested wait is one *rate* interval, capped at 4 ms. A larger configured *sleep* takes precedence. If frame times worsen only while holding a turn key, try *rate* 500 and *sleep* 10000 (1 ms) and compare smoothness.
 
 ## Anti-cheat software
 

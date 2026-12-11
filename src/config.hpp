@@ -6,6 +6,7 @@
 struct Config
 {
     bool developer;
+    bool legacy_only;
     int bind_left;
     int bind_right;
     int bind_speed;
@@ -24,6 +25,7 @@ struct Config
     Config(const wchar_t *path, const wchar_t *section)
     {
         developer = (GetPrivateProfileIntW(section, L"developer", 0, path) == 1);
+        legacy_only = GetPrivateProfileIntW(section, L"legacy_only", 1, path) != 0;
         bind_left = GetPrivateProfileIntW(section, L"bind_left", VK_LBUTTON, path);
         bind_right = GetPrivateProfileIntW(section, L"bind_right", VK_RBUTTON, path);
         bind_speed = GetPrivateProfileIntW(section, L"bind_speed", VK_LSHIFT, path);
@@ -47,6 +49,7 @@ struct Config
     void save(const wchar_t *path, const wchar_t *section)
     {
         using common::win32::WritePrivateProfileIntW;
+        WritePrivateProfileIntW(section, L"legacy_only", legacy_only, path);
         WritePrivateProfileIntW(section, L"developer", developer, path);
         WritePrivateProfileIntW(section, L"bind_left", bind_left, path);
         WritePrivateProfileIntW(section, L"bind_right", bind_right, path);

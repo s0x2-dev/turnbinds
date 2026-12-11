@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -6,6 +7,7 @@
 #include "resources.hpp"
 #include "config.hpp"
 #include "mouse_move_state.hpp"
+#include "legacy_focus.hpp"
 
 using namespace common;
 
@@ -265,14 +267,14 @@ private:
 
         void start()
         {
-            for (int vk = 0; vk < std::size(down); ++vk) {
+            for (int vk = 0; vk < std::ssize(down); ++vk) {
                 down[vk] = win32::is_key_down(vk);
             }
         }
 
         std::optional<int> run()
         {
-            for (int vk = 0; vk < std::size(down); ++vk) {
+            for (int vk = 0; vk < std::ssize(down); ++vk) {
                 if (vk == VK_RETURN) {
                     continue;
                 }
@@ -281,7 +283,7 @@ private:
                 down[vk] = win32::is_key_down(vk);
                 if (!prev_down && down[vk]) {
                     auto scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
-                    if (scan != 0 && vk != MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX)) {
+                    if (scan != 0 && static_cast<UINT>(vk) != MapVirtualKeyW(scan, MAPVK_VSC_TO_VK_EX)) {
                         continue;
                     }
                     return vk;
@@ -317,7 +319,7 @@ public:
                 break;
             }
 
-            for (int i = 0; !ignore_input_events && i < count; ++i) {
+            for (size_t i = 0; !ignore_input_events && i < count; ++i) {
                 switch (events[i].EventType) {
                 case WINDOW_BUFFER_SIZE_EVENT:
                     redraw_full();
@@ -355,6 +357,7 @@ public:
                             case ConsoleItemType::SWITCH:
                                 {
                                     auto switch_ = to_switch(g_state.selected);
+                                    if (switch_ == Switch::COUNT) break;
                                     g_state.switches[std::to_underlying(switch_)] = right;
                                     g_state.on_switch_changed(switch_);
                                 }
@@ -445,6 +448,20 @@ private:
 
     void read_input_value(ConsoleItem item)
     {
+        wchar_t *text;
+        size_t count;
+        switch (console_item_type(item)) {
+        case ConsoleItemType::VAR:
+            text = g_state.vars_text[std::to_underlying(to_var(item))];
+            count = std::size(g_state.vars_text[0]);
+            break;
+        case ConsoleItemType::CYCLE_VAR:
+            text = g_state.cycle_vars_text[std::to_underlying(to_cycle_var(item))];
+            count = std::size(g_state.cycle_vars_text[0]);
+            break;
+        default:
+            return;
+        }
         auto prev_out_mode = out.get_mode();
         auto prev_in_mode = in.get_mode();
         auto prev_cursor_info = out.get_cursor_info();
@@ -460,18 +477,6 @@ private:
 
         out.set_cursor_position(positions_value[std::to_underlying(item)]);
 
-        wchar_t *text;
-        size_t count;
-        switch (console_item_type(item)) {
-        case ConsoleItemType::VAR:
-            text = g_state.vars_text[std::to_underlying(to_var(item))];
-            count = std::size(g_state.vars_text[0]);
-            break;
-        case ConsoleItemType::CYCLE_VAR:
-            text = g_state.cycle_vars_text[std::to_underlying(to_cycle_var(item))];
-            count = std::size(g_state.cycle_vars_text[0]);
-            break;
-        }
 
         in.write_text(text);
 
@@ -642,7 +647,7 @@ private:
                 }
 
                 const wchar_t *start = g_state.cycle_vars_text[std::to_underlying(cycle_var)];
-                for (int i = 0; i < g_state.cycle_vars[std::to_underlying(cycle_var)].size(); ++i) {
+                for (int i = 0; i < std::ssize(g_state.cycle_vars[std::to_underlying(cycle_var)]); ++i) {
                     auto *end = parse_double(start, g_state.cycle_vars[std::to_underlying(cycle_var)][i]);
                     auto current_end = end;
                     while (std::isspace(*(current_end - 1))) {
@@ -768,12 +773,13 @@ struct App
         reset_console_window_title();
         ShowWindow(console_hwnd, SW_SHOWNORMAL);
 
-        SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+
         win32::set_timer_resolution(1);
 
+        LegacyFocus legacy_focus;
         bool active = false;
-        std::array<bool, std::to_underlying(Bind::COUNT)> binds_down;
-        MouseMoveState mouse_move_state;
+        std::array<bool, std::to_underlying(Bind::COUNT)> binds_down{};
+        MouseMoveState mouse_move_state{};
 
         do {
         peek:
@@ -797,36 +803,31 @@ struct App
                 g_state.valid &&
                 !cursor_visibility_observer.visible();
 
+            bool waiting_for_game = active && config.legacy_only && !legacy_focus.active();
+            active = active && !waiting_for_game;
             if (!active) {
                 HANDLE handles[] = {console->in.handle};
-                MsgWaitForMultipleObjects(std::size(handles), handles, false, INFINITE, QS_ALLINPUT);
+                MsgWaitForMultipleObjects(std::size(handles), handles, false, waiting_for_game ? 100 : INFINITE, QS_ALLINPUT);
                 continue;
             }
 
-            decltype(binds_down) prev_binds_down;
-            if (!prev_active) {
-                for (int i = 0; i < std::size(g_state.binds); ++i) {
-                    binds_down[i] = win32::is_key_down(g_state.binds[i]);
-                }
-                prev_binds_down = binds_down;
-            } else {
-                prev_binds_down = binds_down;
-                for (int i = 0; i < std::size(g_state.binds); ++i) {
-                    binds_down[i] = win32::is_key_down(g_state.binds[i]);
-                }
+            auto prev_binds_down = binds_down;
+            for (size_t i = 0; i < binds_down.size(); ++i) {
+                binds_down[i] = win32::is_key_down(g_state.binds[i]);
             }
 
-            if (!prev_binds_down[std::to_underlying(Bind::CYCLE)] && binds_down[std::to_underlying(Bind::CYCLE)]) {
+            if (prev_active && !prev_binds_down[std::to_underlying(Bind::CYCLE)] && binds_down[std::to_underlying(Bind::CYCLE)]) {
                 g_state.current = (g_state.current + 1) % g_state.count;
                 g_state.on_current_changed();
             }
 
+            const auto rate = *g_state.vars[std::to_underlying(Var::RATE)];
             auto amount = mouse_move_state.update(
                 !prev_active,
                 binds_down[std::to_underlying(Bind::LEFT)],
                 binds_down[std::to_underlying(Bind::RIGHT)],
                 binds_down[std::to_underlying(Bind::SPEED)],
-                *g_state.vars[std::to_underlying(Var::RATE)],
+                rate,
                 g_state.cycle_vars[std::to_underlying(CycleVar::YAWSPEED)][g_state.current % g_state.cycle_vars[std::to_underlying(CycleVar::YAWSPEED)].size()],
                 g_state.cycle_vars[std::to_underlying(CycleVar::ANGLESPEEDKEY)][g_state.current % g_state.cycle_vars[std::to_underlying(CycleVar::ANGLESPEEDKEY)].size()],
                 g_state.cycle_vars[std::to_underlying(CycleVar::SENSITIVITY)][g_state.current % g_state.cycle_vars[std::to_underlying(CycleVar::SENSITIVITY)].size()],
@@ -835,7 +836,13 @@ struct App
                 win32::move_mouse_by(amount, 0);
             }
 
-            win32::delay_execution_by(*g_state.vars[std::to_underlying(Var::SLEEP)]);
+            auto sleep = *g_state.vars[std::to_underlying(Var::SLEEP)];
+            bool turning = binds_down[std::to_underlying(Bind::LEFT)] != binds_down[std::to_underlying(Bind::RIGHT)];
+            constexpr double idle_sleep = 40000.0; // 4 ms in 100 ns units
+            // A move cannot be sent before the rate interval. Still sample keys
+            // every 4 ms at low rates unless the user requested a longer sleep.
+            auto poll_interval = turning ? std::min(10000000.0 / rate, idle_sleep) : idle_sleep;
+            win32::delay_execution_by(std::max(sleep, poll_interval));
         } while (true);
 
         console.reset();
@@ -1022,7 +1029,7 @@ void State::parse_cycle_vars()
             if (*p == L'\0') {
                 if (g_state.count <= 1) {
                     g_state.count = g_state.cycle_vars[i].size();
-                } else if (g_state.cycle_vars[i].size() != 1 && g_state.count != g_state.cycle_vars[i].size()) {
+                } else if (g_state.cycle_vars[i].size() != 1 && g_state.count != std::ssize(g_state.cycle_vars[i])) {
                     g_state.count = 0;
                     return;
                 }
