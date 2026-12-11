@@ -539,7 +539,7 @@ private:
             if (!valid) {
                 out.set_text_attributes(FOREGROUND_INTENSITY | FOREGROUND_RED);
             }
-            std::swprintf(buffer, count, L"%-*s", INPUT_PADDING, CONSOLE_ITEM_NAMES[i]);
+            std::swprintf(buffer, count, L"%-*ls", INPUT_PADDING, CONSOLE_ITEM_NAMES[i]);
             out.write_text_info(buffer, info);
             if (!valid) {
                 out.set_text_attributes(info.wAttributes);
@@ -562,14 +562,14 @@ private:
             out.set_text_attributes(FOREGROUND_RED | FOREGROUND_GREEN);
 
             wchar_t title[BUFFER_WIDTH + 1];
-            std::swprintf(title, std::size(title), L"%s %s", version_info.title, version_info.version);
-            std::swprintf(buffer, count, L"%*s", info.dwSize.X - 2, title);
+            std::swprintf(title, std::size(title), L"%ls %ls", version_info.title, version_info.version);
+            std::swprintf(buffer, count, L"%*ls", info.dwSize.X - 2, title);
 
             out.set_cursor_position(info.dwCursorPosition = {0, static_cast<SHORT>(info.dwCursorPosition.Y + 1)});
             out.write_text_info(buffer, info);
             out.fill(L' ', info.dwCursorPosition, info.dwSize.X - info.dwCursorPosition.X);
 
-            std::swprintf(buffer, count, L"%*s", info.dwSize.X - 2, version_info.copyright);
+            std::swprintf(buffer, count, L"%*ls", info.dwSize.X - 2, version_info.copyright);
 
             out.set_cursor_position(info.dwCursorPosition = {0, static_cast<SHORT>(info.dwCursorPosition.Y + 1)});
             out.write_text_info(buffer, info);
@@ -708,11 +708,11 @@ struct App
         wchar_t image_path[PATHCCH_MAX_CCH];
         GetModuleFileNameW(nullptr, image_path, std::size(image_path));
 
-        if (std::getenv("__TURNBINDS_CONHOST") == nullptr) {
-            SetEnvironmentVariableW(L"__TURNBINDS_CONHOST", L"");
+        if (!GetEnvironmentVariableW(L"__TURNBINDS_CONHOST", nullptr, 0) &&
+            SetEnvironmentVariableW(L"__TURNBINDS_CONHOST", L"1")) {
 
             wchar_t command_line[MAX_PATH + 1 + std::size(image_path)];
-            std::swprintf(command_line, std::size(command_line), L"conhost.exe %s", image_path);
+            std::swprintf(command_line, std::size(command_line), L"conhost.exe \"%ls\"", image_path);
 
             STARTUPINFOW startup_info = {};
             startup_info.cb = sizeof(STARTUPINFOW);
@@ -720,9 +720,11 @@ struct App
             startup_info.wShowWindow = SW_HIDE;
 
             PROCESS_INFORMATION info;
-            CreateProcessW(nullptr, command_line, nullptr, nullptr, true, 0, nullptr, nullptr, &startup_info, &info);
-
-            return;
+            if (CreateProcessW(nullptr, command_line, nullptr, nullptr, false, 0, nullptr, nullptr, &startup_info, &info)) {
+                CloseHandle(info.hThread);
+                CloseHandle(info.hProcess);
+                return;
+            }
         }
 
         version_info.emplace(image_path);
@@ -859,7 +861,7 @@ struct App
     static void reset_console_window_title()
     {
         wchar_t buffer[128];
-        std::swprintf(buffer, std::size(buffer), L"%s%s", version_info->title, (!g_state.valid ? L" (error)" : (g_state.switches[std::to_underlying(Switch::ENABLED)] ? L"" : L" (disabled)")));
+        std::swprintf(buffer, std::size(buffer), L"%ls%ls", version_info->title, (!g_state.valid ? L" (error)" : (g_state.switches[std::to_underlying(Switch::ENABLED)] ? L"" : L" (disabled)")));
         SetConsoleTitleW(buffer);
     }
 };
