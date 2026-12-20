@@ -1,10 +1,15 @@
-#include <array>
-#include <string_view>
-#include <cmath>
-#include <optional>
-#include <utility>
-#include <pathcch.h>
 #include "common.hpp"
+
+#include <array>
+#include <cmath>
+#include <cwchar>
+#include <cwctype>
+#include <iterator>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <pathcch.h>
 #include "resources.hpp"
 #include "config.hpp"
 #include "mouse_move_state.hpp"
@@ -40,6 +45,7 @@ enum class CycleVar
 enum class Switch
 {
     ENABLED,
+    ECO_MODE,
     COUNT
 };
 
@@ -54,6 +60,7 @@ enum class ConsoleItem
     CL_ANGLESPEEDKEY,
     M_YAW,
     ENABLED,
+    ECO_MODE,
     RATE,
     SLEEP,
     COUNT
@@ -82,6 +89,7 @@ static constexpr auto console_item_type(ConsoleItem item)
     case ConsoleItem::M_YAW:
         return ConsoleItemType::CYCLE_VAR;
     case ConsoleItem::ENABLED:
+    case ConsoleItem::ECO_MODE:
         return ConsoleItemType::SWITCH;
     case ConsoleItem::RATE:
     case ConsoleItem::SLEEP:
@@ -163,6 +171,8 @@ static constexpr auto to_switch(ConsoleItem item)
     switch (item) {
     case ConsoleItem::ENABLED:
         return Switch::ENABLED;
+    case ConsoleItem::ECO_MODE:
+        return Switch::ECO_MODE;
     default:
         return Switch::COUNT;
     }
@@ -242,10 +252,10 @@ struct Console
 
     void on_switch_changed(Switch switch_)
     {
-        switch (switch_) {
-        case Switch::ENABLED:
+        if (switch_ == Switch::ENABLED) {
             redraw_item_value(ConsoleItem::ENABLED);
-            break;
+        } else if (switch_ == Switch::ECO_MODE) {
+            redraw_item_value(ConsoleItem::ECO_MODE);
         }
     }
 
@@ -363,6 +373,9 @@ public:
                                     g_state.on_switch_changed(switch_);
                                 }
                                 break;
+                            case ConsoleItemType::BIND:
+                            case ConsoleItemType::VAR:
+                                break;
                             }
                         }
                         break;
@@ -391,10 +404,8 @@ public:
                                 editing = true;
 
                                 for (int i = 0; i < std::to_underlying(ConsoleItem::COUNT); ++i) {
-                                    switch (console_item_type(static_cast<ConsoleItem>(i))) {
-                                    case ConsoleItemType::CYCLE_VAR:
+                                    if (console_item_type(static_cast<ConsoleItem>(i)) == ConsoleItemType::CYCLE_VAR) {
                                         redraw_item_value(static_cast<ConsoleItem>(i));
-                                        break;
                                     }
                                 }
 
@@ -404,6 +415,8 @@ public:
 
                                 g_state.on_cycle_vars_changed();
                                 redraw_full();
+                                break;
+                            case ConsoleItemType::SWITCH:
                                 break;
                             case ConsoleItemType::COUNT:
                                 g_state.developer = !g_state.developer;
@@ -432,12 +445,13 @@ private:
         L"cl_anglespeedkey",
         L"m_yaw",
         L"enabled",
+        L"eco_mode",
         L"rate",
         L"sleep"
     };
     static constexpr const wchar_t *SELECTOR[] = {L"   ", L" » "};
     static constexpr SHORT BUFFER_WIDTH = 64;
-    static constexpr SHORT BUFFER_HEIGHT[] = {17, 20};
+    static constexpr SHORT BUFFER_HEIGHT[] = {18, 21};
     static constexpr auto INPUT_PADDING = 18;
 
     const VersionInfo &version_info;
@@ -481,9 +495,9 @@ private:
 
         in.write_text(text);
 
-        wchar_t buffer[count];
-        in.read_text(buffer, count);
-        std::wcscpy(text, wcsstrip(buffer));
+        std::vector<wchar_t> buffer(count);
+        in.read_text(buffer.data(), count);
+        std::wcscpy(text, wcsstrip(buffer.data()));
 
         out.set_cursor_info(prev_cursor_info);
         in.set_mode(prev_in_mode);
@@ -498,7 +512,8 @@ private:
         auto initial_cursor = info.dwCursorPosition;
 
         size_t count = info.dwSize.X + 1;
-        wchar_t buffer[count];
+        std::vector<wchar_t> storage(count);
+        auto buffer = storage.data();
 
         {
             auto info = out.get_cursor_info();
@@ -535,6 +550,10 @@ private:
                 break;
             case ConsoleItemType::CYCLE_VAR:
                 valid = (g_state.count > 0);
+                break;
+            case ConsoleItemType::SWITCH:
+            case ConsoleItemType::BIND:
+            case ConsoleItemType::COUNT:
                 break;
             }
             if (!valid) {
@@ -607,6 +626,8 @@ private:
     void draw_item_value(ConsoleItem item, CONSOLE_SCREEN_BUFFER_INFOEX &info)
     {
         switch (console_item_type(item)) {
+        case ConsoleItemType::COUNT:
+            return;
         case ConsoleItemType::BIND:
             {
                 if (editing) {
@@ -651,7 +672,7 @@ private:
                 for (int i = 0; i < std::ssize(g_state.cycle_vars[std::to_underlying(cycle_var)]); ++i) {
                     auto *end = parse_double(start, g_state.cycle_vars[std::to_underlying(cycle_var)][i]);
                     auto current_end = end;
-                    while (std::isspace(*(current_end - 1))) {
+                    while (current_end > start && std::iswspace(current_end[-1])) {
                         --current_end;
                     }
 
@@ -832,9 +853,11 @@ struct App
                 g_state.on_current_changed();
             }
 
-            const auto rate = *g_state.vars[std::to_underlying(Var::RATE)];
+            const auto rate = MouseMoveState::effective_rate(
+                *g_state.vars[std::to_underlying(Var::RATE)],
+                g_state.switches[std::to_underlying(Switch::ECO_MODE)]);
             auto amount = mouse_move_state.update(
-                !prev_active,
+                win32::performance_counter(), win32::performance_counter_frequency(), !prev_active,
                 binds_down[std::to_underlying(Bind::LEFT)],
                 binds_down[std::to_underlying(Bind::RIGHT)],
                 binds_down[std::to_underlying(Bind::SPEED)],
@@ -847,19 +870,16 @@ struct App
                 win32::move_mouse_by(amount, 0);
             }
 
-            auto sleep = *g_state.vars[std::to_underlying(Var::SLEEP)];
-            bool turning = binds_down[std::to_underlying(Bind::LEFT)] != binds_down[std::to_underlying(Bind::RIGHT)];
-            constexpr double idle_sleep = 40000.0; // 4 ms in 100 ns units
-            // A move cannot be sent before the rate interval. Still sample keys
-            // every 4 ms at low rates unless the user requested a longer sleep.
-            auto poll_interval = turning ? std::min(10000000.0 / rate, idle_sleep) : idle_sleep;
-            win32::delay_execution_by(std::max(sleep, poll_interval));
+            win32::delay_execution_by(mouse_move_state.poll_interval(rate, *g_state.vars[std::to_underlying(Var::SLEEP)]));
         } while (true);
 
         console.reset();
 
-        g_state.placement = {};
-        GetWindowPlacement(console_hwnd, &(*g_state.placement));
+        WINDOWPLACEMENT placement{};
+        placement.length = sizeof(placement);
+        if (GetWindowPlacement(console_hwnd, &placement)) {
+            g_state.placement = placement;
+        }
 
         g_state.on_config_save(config);
         config.save(ini_path, version_info->name);
@@ -889,6 +909,7 @@ void State::on_config_loaded(Config &config)
     std::wcscpy(g_state.cycle_vars_text[std::to_underlying(CycleVar::ANGLESPEEDKEY)], config.cl_anglespeedkey);
     std::wcscpy(g_state.cycle_vars_text[std::to_underlying(CycleVar::YAW)], config.m_yaw);
     g_state.switches[std::to_underlying(Switch::ENABLED)] = config.enabled;
+    g_state.switches[std::to_underlying(Switch::ECO_MODE)] = config.eco_mode;
     g_state.current = config.current;
     g_state.selected = static_cast<ConsoleItem>(config.selected);
     g_state.placement = config.placement;
@@ -926,6 +947,7 @@ void State::on_config_save(Config &config)
     std::wcscpy(config.cl_anglespeedkey, g_state.cycle_vars_text[std::to_underlying(CycleVar::ANGLESPEEDKEY)]);
     std::wcscpy(config.m_yaw, g_state.cycle_vars_text[std::to_underlying(CycleVar::YAW)]);
     config.enabled = g_state.switches[std::to_underlying(Switch::ENABLED)];
+    config.eco_mode = g_state.switches[std::to_underlying(Switch::ECO_MODE)];
     config.current = g_state.current;
     config.selected = std::to_underlying(g_state.selected);
     config.placement = g_state.placement;
@@ -961,10 +983,8 @@ void State::on_switch_changed(Switch switch_)
 {
     App::console->on_switch_changed(switch_);
 
-    switch (switch_) {
-    case Switch::ENABLED:
+    if (switch_ == Switch::ENABLED) {
         App::reset_console_window_title();
-        break;
     }
 }
 
@@ -997,12 +1017,14 @@ void State::parse_var(Var var)
     double d;
     auto p = parse_double(g_state.vars_text[std::to_underlying(var)], d);
 
-    if (std::isnan(d) || d < 0.0 || *p != L'\0') {
+    if (!std::isfinite(d) || d < 0.0 || *p != L'\0') {
         g_state.vars[std::to_underlying(var)] = std::nullopt;
         return;
     }
 
     switch (var) {
+    case Var::COUNT:
+        return;
     case Var::RATE:
         if (d == 0.0) {
             g_state.vars[std::to_underlying(var)] = std::nullopt;
@@ -1030,7 +1052,8 @@ void State::parse_cycle_vars()
             double d;
             p = parse_double(p, d);
 
-            if (std::isnan(d) || d < 0.0) {
+            const bool divisor = i == std::to_underlying(CycleVar::SENSITIVITY) || i == std::to_underlying(CycleVar::YAW);
+            if (!std::isfinite(d) || d < 0.0 || (divisor && d == 0.0)) {
                 g_state.count = 0;
                 return;
             }
@@ -1047,7 +1070,7 @@ void State::parse_cycle_vars()
                 break;
             }
 
-            if (!std::isspace(*(p - 1))) {
+            if (!std::iswspace(*(p - 1))) {
                 g_state.count = 0;
                 return;
             }

@@ -1,47 +1,53 @@
 #pragma once
 
-#include "common.hpp"
+#include <algorithm>
+#include <cmath>
+#include <limits>
 
 struct MouseMoveState
 {
-    long long update(bool reset, bool in_left, bool in_right, bool in_speed, double rate, double yawspeed, double anglespeedkey, double sensitivity, double yaw)
+    static constexpr double effective_rate(double rate, bool eco_mode)
     {
-        auto time = common::win32::performance_counter();
+        return eco_mode ? std::min(rate, 250.0) : rate;
+    }
 
-        if (reset) {
-            prev_in_left = false;
-            prev_in_right = false;
-        }
+    long long poll_interval(double rate, double sleep) const
+    {
+        // Keep polling keys at least every 4 ms unless a longer sleep was requested.
+        constexpr double idle = 40000.0; // 100 ns units
+        return static_cast<long long>(std::max(sleep, direction ? std::min(10000000.0 / rate, idle) : idle));
+    }
 
-        if ((prev_in_left ^ in_left) || (prev_in_right ^ in_right)) {
+    int update(long long time, long long frequency, bool reset, bool left, bool right, bool speed,
+               double rate, double yawspeed, double anglespeedkey, double sensitivity, double yaw)
+    {
+        const int next = int(right) - int(left);
+        if (reset || next != direction) {
+            direction = next;
             last_time = time;
             remaining = 0.0;
-        }
-
-        prev_in_left = in_left;
-        prev_in_right = in_right;
-
-        if (!(in_left ^ in_right) || (time - last_time < common::win32::performance_counter_frequency() / rate)) {
             return 0;
         }
 
-        remaining +=
-            (
-                (int(in_left) * -1 + int(in_right)) *
-                (yawspeed / (sensitivity * yaw)) *
-                (in_speed ? anglespeedkey : 1.0) *
-                (time - last_time)
-            ) / common::win32::performance_counter_frequency();
-
-        auto amount = static_cast<long long>(remaining);
-        remaining -= amount;
+        const auto elapsed = time - last_time;
+        if (!direction || elapsed < frequency / rate) {
+            return 0;
+        }
         last_time = time;
+
+        // Integrate the elapsed time, not a fixed step, so batching retains turn speed.
+        remaining += direction * (yawspeed / (sensitivity * yaw)) * (speed ? anglespeedkey : 1.0) * elapsed / frequency;
+        if (!std::isfinite(remaining) || std::abs(remaining) > std::numeric_limits<int>::max()) {
+            remaining = 0.0;
+            return 0;
+        }
+        const auto amount = static_cast<int>(remaining);
+        remaining -= amount;
         return amount;
     }
 
 private:
-    long long last_time;
-    double remaining;
-    bool prev_in_left;
-    bool prev_in_right;
+    long long last_time = 0;
+    double remaining = 0.0;
+    int direction = 0;
 };

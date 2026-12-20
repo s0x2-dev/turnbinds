@@ -17,13 +17,8 @@ target_sources(turnbinds PRIVATE ${src})
 
 target_include_directories(turnbinds PRIVATE src)
 
-set_property(TARGET turnbinds PROPERTY CXX_STANDARD 26)
-
-target_compile_options(turnbinds PRIVATE
-    -Wall -Werror
-    -Wno-switch
-    -Wno-vla-cxx-extension
-)
+target_compile_features(turnbinds PRIVATE cxx_std_23)
+target_compile_options(turnbinds PRIVATE -Wall -Werror -Wvla)
 
 target_link_libraries(turnbinds PRIVATE version pathcch)
 
@@ -33,3 +28,11 @@ target_link_options(turnbinds PRIVATE
 )
 
 install(TARGETS turnbinds RUNTIME DESTINATION .)
+
+option(BUILD_TESTING "Build turn timing tests" OFF)
+if(BUILD_TESTING)
+    enable_testing()
+    add_executable(mouse_move_test tests/mouse_move_state.cpp)
+    target_compile_features(mouse_move_test PRIVATE cxx_std_23)
+    add_test(NAME mouse_move COMMAND mouse_move_test)
+endif()

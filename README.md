@@ -27,6 +27,10 @@ Settings are stored in `<exe-name>.ini`. By default, turn keys are active only w
 - **Return** - rebind key/edit variable
 - **Left/right arrows** - cycle between values/switch on/off
 
+### Performance
+
+`eco_mode` is on by default, including for existing INI files without this key. It caps simulated mouse updates at 250 Hz while retaining the configured `rate` and turn speed. Lower rates are respected. This reduces the number of extra mouse events but can make turns less smooth or add a few milliseconds of latency. Select `eco_mode` and press Left to restore the original timing, or Right to enable it again.
+
 ### Variables
 
 - *cl_yawspeed* - The desired turning speed
@@ -70,10 +74,10 @@ sensitivity 2.0
 
 Navigate down until the selector is hidden and press **Return** to enter developer mode.
 
-- *rate* (default 1000) - maximum number of simulated mouse inputs per second, lower values decrease CPU usage in favor of turn smoothness
+- *rate* (default 1000) - maximum simulated mouse inputs per second, additionally limited to 250 with `eco_mode` on
 - *sleep* (default 3500) - main loop sleep duration (measured in 100ns units, 3500 = 0.35ms), higher values decrease input polling rate and overall CPU usage
 
-While enabled but not turning, the loop waits at least 4 ms between key polls to reduce CPU use. This can delay detection of the first press; during a turn, the minimum requested wait is one *rate* interval, capped at 4 ms. A larger configured *sleep* takes precedence. If frame times worsen only while holding a turn key, try *rate* 500 and *sleep* 10000 (1 ms) and compare smoothness.
+While enabled but not turning, the loop waits at least 4 ms between key polls to reduce CPU use. This can delay detection of the first press; during a turn, the minimum requested wait is one *rate* interval, capped at 4 ms. A larger configured *sleep* takes precedence.
 
 For an FPS comparison, close the running instance and start `turnbinds.exe --dry-run`. The `[dry run]` window runs the same polling and turn calculations with mouse output suppressed. Compare against ordinary startup using the same settings, key holds, mouse movement and scene.
 
@@ -89,6 +93,16 @@ Standalone anti-cheat software (FACEIT AC, ...) can easily detect mouse movement
 
 ## Development
 
-To build into `./build`:
+For a native Windows build with MinGW, Ninja and CMake, run from the repository root:
+
+```sh
+cmake -S . -B ../build-turnbinds -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build ../build-turnbinds
+ctest --test-dir ../build-turnbinds --output-on-failure
+```
+
+The timing tests simulate elapsed time without sending mouse input. They do not measure game FPS.
+
+To build into `./build` with Docker:
 
 ```docker build . -o ./build --progress=plain```

@@ -1,5 +1,14 @@
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
+#include <algorithm>
+#include <cmath>
+#include <cwchar>
+#include <cwctype>
+#include <iterator>
 #include <vector>
 #include <windows.h>
 
@@ -7,20 +16,14 @@ namespace common {
 
 inline wchar_t *wcsstrip(wchar_t *s)
 {
-    auto count = std::wcslen(s);
-    if (count == 0) {
-        return s;
+    while (std::iswspace(*s)) {
+        ++s;
     }
-
-    auto end = s + count - 1;
-    while (end >= s && std::isspace(*end)) {
-        end--;
+    auto end = s + std::wcslen(s);
+    while (end > s && std::iswspace(end[-1])) {
+        --end;
     }
-    *(end + 1) = L'\0';
-
-    while ((*s != L'\0') && std::isspace(*s)) {
-        s++;
-    }
+    *end = L'\0';
 
     return s;
 }
@@ -33,10 +36,7 @@ inline const wchar_t *parse_double(const wchar_t *s, double &value)
         value = NAN;
     }
 
-    while (*end != L'\0') {
-        if (!std::isspace(*end)) {
-            break;
-        }
+    while (std::iswspace(*end)) {
         ++end;
     }
 
