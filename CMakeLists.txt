@@ -28,6 +28,7 @@ target_link_options(turnbinds PRIVATE
 )
 
 install(TARGETS turnbinds RUNTIME DESTINATION .)
+install(FILES LICENSE.md DESTINATION .)
 
 option(BUILD_TESTING "Build turn timing tests" OFF)
 if(BUILD_TESTING)
